@@ -1,11 +1,8 @@
-FROM node:26-slim AS web
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
+FROM oven/bun:1.5 AS web
 WORKDIR /app
-RUN corepack enable
 COPY . /app
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
-RUN pnpm run build
+RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache bun install --frozen-lockfile
+RUN bun run build
 
 FROM rust:1 AS server
 WORKDIR /usr/src/app

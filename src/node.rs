@@ -14,6 +14,7 @@ const INDEX_TSX_TEXT: &str = include_str!("../template/index.tsx");
 const MAIN_TSX_TEXT: &str = include_str!("../template/main.tsx");
 const INDEX_HTML_TEXT: &str = include_str!("../template/index.html");
 const E2E_TEST_TEXT: &str = include_str!("../template/e2e.test.ts");
+const BUNFIG_TEXT: &str = include_str!("../template/bunfig.toml");
 
 struct NpmPackage {
     name: String,
@@ -31,7 +32,7 @@ impl NpmPackage {
     pub fn to_install_command_args(&self) -> Vec<&str> {
         let mut args = vec![self.name.as_str()];
         if self.dev {
-            args.push("-D");
+            args.push("-d");
         }
         args
     }
@@ -53,7 +54,7 @@ impl Node {
 
         // create farm project
         let bar = bar!("Creating farm project...", 1);
-        Command::new("pnpm")
+        Command::new("bun")
             .args([
                 "create",
                 "farm@latest",
@@ -74,7 +75,11 @@ impl Node {
         let tsconfig_buf = project_path.join("tsconfig.json");
         let tsconfig_text = read_to_string(&tsconfig_buf)
             .await?
-            .replace(r#""include": ["src"],"#, r#""include": ["page", "tests"],"#);
+            .replace(r#""include": ["src"],"#, r#""include": ["page", "tests"],"#)
+            .replace(
+                r#""strict": true,"#,
+                "\"strict\": true,\n    \"types\": [\"node\"],",
+            );
         write(&tsconfig_buf, tsconfig_text).await?;
         write(project_path.join("farm.config.ts"), FARM_CONFIG_TEXT).await?;
 
@@ -85,6 +90,14 @@ impl Node {
         remove_file(project_path.join("page/index.css")).await?;
         remove_file(project_path.join("page/main.css")).await?;
         remove_file(project_path.join("page/typings.d.ts")).await?;
+
+        // point the scaffold's README at bun
+        let readme_buf = project_path.join("README.md");
+        let readme_text = read_to_string(&readme_buf)
+            .await?
+            .replace("pnpm install", "bun install")
+            .replace("pnpm ", "bun run ");
+        write(&readme_buf, readme_text).await?;
 
         // set default files
         write(project_path.join("page/index.tsx"), INDEX_TSX_TEXT).await?;
@@ -99,7 +112,7 @@ impl Node {
     async fn install_dependencies(&self) -> Result<()> {
         // install dependencies
         let bar = bar!("Installing dependencies...", 2);
-        Command::new("pnpm")
+        Command::new("bun")
             .arg("install")
             .current_dir(&self.project_name)
             .output()
@@ -108,8 +121,8 @@ impl Node {
 
         // upgrade dependencies
         let bar = bar!("Upgrading dependencies...", 3);
-        Command::new("pnpm")
-            .args(["upgrade", "--latest"])
+        Command::new("bun")
+            .args(["update", "--latest"])
             .current_dir(&self.project_name)
             .output()
             .await?;
@@ -118,14 +131,13 @@ impl Node {
         // add dependencies
         let bar = bar!("Adding dependencies...", 4);
         let dependencies = vec![
-            NpmPackage::new("@biomejs/biome", true),
             NpmPackage::new("@playwright/test", true),
             NpmPackage::new("@types/node", true),
         ];
         for dependency in dependencies {
-            let mut args = vec!["install"];
+            let mut args = vec!["add"];
             args.extend(dependency.to_install_command_args());
-            Command::new("pnpm")
+            Command::new("bun")
                 .args(&args)
                 .current_dir(&self.project_name)
                 .output()
@@ -136,35 +148,28 @@ impl Node {
         Ok(())
     }
 
-    async fn configure_biome(&self) -> Result<()> {
+    async fn configure_checks(&self) -> Result<()> {
         let project_path = Path::new(&self.project_name);
 
-        // biome init
-        let bar = bar!("Initializing biome...", 5);
-        let response = Command::new("pnpm")
-            .args(["biome", "init"])
-            .current_dir(&self.project_name)
-            .output()
-            .await?;
-        if !response.status.success() {
-            anyhow::bail!("Failed to initialize biome");
-        }
+        // set formatter and linter config
+        let bar = bar!("Configuring bun fmt and bun lint...", 5);
+        write(project_path.join("bunfig.toml"), BUNFIG_TEXT).await?;
         bar.finish();
 
-        // add biome and playwright scripts
+        // add check and playwright scripts
         let package_json_buf = project_path.join("package.json");
         let package_json_text = read_to_string(&package_json_buf).await?.replace(
             r#""scripts": {"#,
             r#""scripts": {
-    "check": "biome check ./page",
-    "check:write": "biome check --write --unsafe ./page",
+    "check": "bun fmt --no-script --check ./page && bun lint --no-script ./page && bun check --no-script",
+    "check:write": "bun fmt --no-script ./page && bun lint --no-script --fix ./page",
     "e2e": "playwright test","#,
         );
         write(&package_json_buf, package_json_text).await?;
 
-        // run biome check:write
+        // run check:write
         let bar = bar!("Linting project...", 6);
-        let response = Command::new("pnpm")
+        let response = Command::new("bun")
             .args(["run", "check:write"])
             .current_dir(&self.project_name)
             .output()
@@ -183,7 +188,7 @@ impl Node {
     async fn verify_setup(&self) -> Result<()> {
         // install playwright
         let bar = bar!("Installing playwright...", 7);
-        Command::new("pnpm")
+        Command::new("bun")
             .arg("run")
             .arg("playwright:install")
             .arg("--with-deps")
@@ -194,7 +199,7 @@ impl Node {
 
         // check if the project is created successfully
         let bar = bar!("Checking project...", 8);
-        let response = Command::new("pnpm")
+        let response = Command::new("bun")
             .args(["run", "check"])
             .current_dir(&self.project_name)
             .output()
@@ -210,7 +215,7 @@ impl Node {
     pub async fn create_project(&self) -> Result<()> {
         self.setup_project_structure().await?;
         self.install_dependencies().await?;
-        self.configure_biome().await?;
+        self.configure_checks().await?;
         self.verify_setup().await?;
         Ok(())
     }

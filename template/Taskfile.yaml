@@ -19,11 +19,11 @@ tasks:
     env:
       FARM_BACKEND_ORIGIN: http://localhost:3000
     cmds:
-      - pnpm run dev
+      - bun run dev
 
   front:build:
     cmds:
-      - pnpm run build
+      - bun run build
 
   server:dev:
     cmds:
