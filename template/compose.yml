@@ -31,7 +31,7 @@ services:
       - TARGET_ORIGIN=http://preview:3000
     depends_on:
       - preview
-    command: pnpm run e2e
+    command: bun run e2e
 
   e2e-dev:
     build:
@@ -43,4 +43,4 @@ services:
         condition: service_healthy
       server:
         condition: service_healthy
-    command: pnpm run e2e
+    command: bun run e2e
